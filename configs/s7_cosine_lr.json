@@ -1,0 +1,6 @@
+{
+  "name": "s7_cosine_lr",
+  "label": "S7 Cosine LR",
+  "change": "Learning rate decays to 0 along a cosine",
+  "schedule": "cosine"
+}

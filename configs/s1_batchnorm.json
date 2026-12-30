@@ -1,0 +1,6 @@
+{
+  "name": "s1_batchnorm",
+  "label": "S1 Batch norm",
+  "change": "Batch normalisation after every convolution",
+  "batch_norm": true
+}

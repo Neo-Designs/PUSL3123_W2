@@ -1,0 +1,6 @@
+{
+  "name": "s11_global_pool",
+  "label": "S11 Global pooling",
+  "change": "Global average pooling in place of flattening",
+  "global_pool": true
+}

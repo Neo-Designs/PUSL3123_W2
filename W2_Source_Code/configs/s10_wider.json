@@ -1,0 +1,10 @@
+{
+  "name": "s10_wider",
+  "label": "S10 Wider",
+  "change": "Twice as many kernels in every block",
+  "channels": [
+    64,
+    128,
+    256
+  ]
+}

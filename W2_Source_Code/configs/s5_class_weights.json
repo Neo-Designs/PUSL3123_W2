@@ -1,0 +1,6 @@
+{
+  "name": "s5_class_weights",
+  "label": "S5 Class weights",
+  "change": "Cross-entropy weighted by inverse class frequency",
+  "class_weights": true
+}

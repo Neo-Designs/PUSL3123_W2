@@ -1,0 +1,7 @@
+{
+  "name": "s8c_sgd",
+  "label": "S8c SGD + momentum",
+  "change": "SGD with momentum 0.9 and learning rate 0.01 in place of Adam",
+  "optimiser": "sgd",
+  "lr": 0.01
+}

@@ -1,0 +1,6 @@
+{
+  "name": "s3_weight_decay",
+  "label": "S3 L2 penalty",
+  "change": "L2 penalty of 1e-4 in Adam",
+  "weight_decay": 0.0001
+}

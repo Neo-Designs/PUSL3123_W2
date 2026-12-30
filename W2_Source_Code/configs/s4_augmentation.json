@@ -1,0 +1,6 @@
+{
+  "name": "s4_augmentation",
+  "label": "S4 Augmentation",
+  "change": "Random flip, rotation, shift and erasing on training images",
+  "augment": true
+}

@@ -1,6 +1,0 @@
-{
-  "name": "s6_clean_data",
-  "label": "S6 Cleaned data",
-  "change": "Contradictory duplicates, repeated copies and pictures without a face removed from training",
-  "clean_data": true
-}

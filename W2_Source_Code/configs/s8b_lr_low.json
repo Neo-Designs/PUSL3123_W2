@@ -1,6 +1,0 @@
-{
-  "name": "s8b_lr_low",
-  "label": "S8b LR 0.0003",
-  "change": "Learning rate about three times lower",
-  "lr": 0.0003
-}

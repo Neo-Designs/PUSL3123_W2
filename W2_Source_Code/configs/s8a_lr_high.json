@@ -1,6 +1,0 @@
-{
-  "name": "s8a_lr_high",
-  "label": "S8a LR 0.003",
-  "change": "Learning rate three times higher",
-  "lr": 0.003
-}

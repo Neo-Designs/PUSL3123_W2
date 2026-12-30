@@ -1,6 +1,0 @@
-{
-  "name": "s9_deeper",
-  "label": "S9 Deeper",
-  "change": "Two convolutions per block in place of one",
-  "convs_per_block": 2
-}

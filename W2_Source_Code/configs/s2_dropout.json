@@ -1,6 +1,0 @@
-{
-  "name": "s2_dropout",
-  "label": "S2 Dropout",
-  "change": "Dropout p = 0.5 before each fully connected layer",
-  "dropout": 0.5
-}

@@ -2,7 +2,8 @@
 
     python src/app.py --model outputs/final_model.pt
 
-Keys: q quit, g Grad-CAM overlay, b probability bars, m mirror, l screen light.
+Keys: Space start/pause, s screenshot, p panel, h help, q quit, g Grad-CAM, b face bars,
+m mirror, l screen light.
 
 The application labels the visible expression, not what a person feels. Frames are
 processed in memory and are not saved, unless --record is given.
@@ -17,6 +18,7 @@ import numpy as np
 from data import ROOT
 from recogniser import (ExpressionRecogniser, FaceDetector, FaceSmoother, VideoRecorder, crop_face,
                         expand, open_source, saved_margin)
+import screens
 from screen_light import ScreenLight
 
 FONT = cv2.FONT_HERSHEY_SIMPLEX
@@ -94,7 +96,6 @@ class Pipeline:
                 draw_face(frame, box, p, self.recogniser.classes, self.threshold, bars)
         else:
             self.smoother.update([], [])
-            draw_text(frame, "No face found", 10, 60)
         return boxes, probs
 
 
@@ -131,6 +132,8 @@ def main():
     if args.output:
         frame = read()
         boxes, _ = pipeline.process(frame)
+        if not boxes:
+            draw_text(frame, "No face found", 10, 60)
         cv2.imwrite(args.output, frame)
         release()
         print(f"{len(boxes)} face(s) found; wrote {args.output}")
@@ -138,7 +141,37 @@ def main():
 
     bars, heat, mirror, fps, last = True, False, str(args.source).isdigit(), 0.0, time.perf_counter()
     recorder, light = None, ScreenLight(WINDOW)
+    ui = {"started": False, "paused": False, "panel": True, "help": False,
+          "quit": False, "screenshot": False, "buttons": {}, "frame_shape": None}
+
+    def on_mouse(event, x, y, flags, parameter):
+        if event != cv2.EVENT_LBUTTONUP:
+            return
+        if light.on and ui["frame_shape"] is not None:
+            frame_height, frame_width = ui["frame_shape"]
+            scale = min(0.5 * light.size[0] / frame_width, 0.6 * light.size[1] / frame_height)
+            shown_width, shown_height = round(frame_width * scale), round(frame_height * scale)
+            left = (light.size[0] - shown_width) // 2
+            top = (light.size[1] - shown_height) // 2
+            x, y = int((x - left) / scale), int((y - top) / scale)
+        for name, (left, top, right, bottom) in ui["buttons"].items():
+            if left <= x < right and top <= y < bottom:
+                if name in ("start", "intro_start"):
+                    ui["started"] = True
+                elif name == "pause":
+                    ui["paused"] = not ui["paused"]
+                elif name == "screenshot":
+                    ui["screenshot"] = True
+                elif name == "panel":
+                    ui["panel"] = not ui["panel"]
+                elif name == "help":
+                    ui["help"] = not ui["help"]
+                elif name == "quit":
+                    ui["quit"] = True
+                break
+
     cv2.namedWindow(WINDOW)
+    cv2.setMouseCallback(WINDOW, on_mouse)
     try:
         while True:
             frame = read()
@@ -147,27 +180,70 @@ def main():
                 break
             if mirror:
                 frame = cv2.flip(frame, 1)
-            pipeline.process(frame, bars, heat)
-            now = time.perf_counter()
-            fps = 0.9 * fps + 0.1 / max(now - last, 1e-6) if fps else 1 / max(now - last, 1e-6)
-            last = now
-            draw_text(frame, f"{fps:.0f} FPS | detect {pipeline.detector.last_ms:.0f} ms | "
-                             f"model {pipeline.model_ms:.0f} ms", 10, 28, 0.5)
-            if light.is_dark(pipeline.brightness) and not light.on:
-                if args.auto_light:
-                    light.switch(True)
-                    args.auto_light = False    # once only, so that the l key can overrule it
+            result_probs = []
+            if ui["started"] and not ui["paused"]:
+                boxes, result_probs = pipeline.process(frame, bars, heat)
+                if not boxes:
+                    screens.draw_no_face(frame, panel_visible=ui["panel"])
+                now = time.perf_counter()
+                fps = 0.9 * fps + 0.1 / max(now - last, 1e-6) if fps else 1 / max(now - last, 1e-6)
+                last = now
+                if light.is_dark(pipeline.brightness) and not light.on:
+                    if args.auto_light:
+                        light.switch(True)
+                        args.auto_light = False    # once only, so that the l key can overrule it
+                    else:
+                        draw_text(frame, "Dark picture: press L for the screen light", 10,
+                                  frame.shape[0] - 12, 0.6)
+                if args.record:
+                    recorder = recorder or VideoRecorder(args.record, frame.shape[1::-1])
+                    recorder.add(frame)
+
+            if not ui["started"]:
+                intro_start = screens.draw_start_screen(frame, pipeline.recogniser.classes)
+                ui["buttons"] = screens.draw_title_bar(
+                    frame, panel_visible=ui["panel"], started=False)
+                ui["buttons"]["intro_start"] = intro_start
+            else:
+                ui["buttons"] = screens.draw_title_bar(
+                    frame, paused=ui["paused"], panel_visible=ui["panel"])
+                if ui["panel"]:
+                    probabilities = result_probs[0] if result_probs else None
+                    screens.draw_expression_panel(
+                        frame, probabilities, pipeline.recogniser.classes, pipeline.threshold)
+                if ui["paused"]:
+                    draw_text(frame, "Paused - press SPACE or Resume to continue", 12, 82, 0.55)
+                if fps:
+                    draw_text(frame, f"{fps:.0f} FPS | detect {pipeline.detector.last_ms:.0f} ms | "
+                                     f"model {pipeline.model_ms:.0f} ms", 10, 82, 0.5)
+            if ui["help"]:
+                screens.draw_help(frame)
+            if ui["screenshot"]:
+                path = time.strftime("fer_screenshot_%Y%m%d_%H%M%S.png")
+                if cv2.imwrite(path, frame):
+                    print(f"Screenshot saved to {path}")
                 else:
-                    draw_text(frame, "Dark picture: press L for the screen light", 10,
-                              frame.shape[0] - 12, 0.6)
-            if args.record:
-                recorder = recorder or VideoRecorder(args.record, frame.shape[1::-1])
-                recorder.add(frame)
+                    print(f"Could not save screenshot to {path}", file=sys.stderr)
+                ui["screenshot"] = False
+
+            ui["frame_shape"] = frame.shape[:2]
             light.show(frame)
+            cv2.setMouseCallback(WINDOW, on_mouse)
             key = cv2.waitKey(1) & 0xFF
-            if key in (ord("q"), 27) or cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) < 1:
+            if (ui["quit"] or key in (ord("q"), 27)
+                    or cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) < 1):
                 break
-            if key == ord("g"):
+            if not ui["started"] and key in (ord(" "), 13, 10):
+                ui["started"] = True
+            elif key in (ord("h"), ord("H")):
+                ui["help"] = not ui["help"]
+            elif ui["started"] and key == ord(" "):
+                ui["paused"] = not ui["paused"]
+            elif ui["started"] and key in (ord("s"), ord("S")):
+                ui["screenshot"] = True
+            elif ui["started"] and key in (ord("p"), ord("P")):
+                ui["panel"] = not ui["panel"]
+            elif key == ord("g"):
                 heat = not heat
             elif key == ord("b"):
                 bars = not bars

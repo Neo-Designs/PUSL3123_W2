@@ -5,15 +5,24 @@ import numpy as np
 
 FONT = cv2.FONT_HERSHEY_SIMPLEX
 TITLE_BAR_HEIGHT = 36
-BACKGROUND = (42, 44, 47)
-PANEL = (240, 241, 243)
-BUTTON = (226, 228, 231)
-TRACK = (216, 219, 222)
-BAR = (151, 156, 162)
-DARK = (39, 42, 46)
-MUTED = (91, 96, 102)
-WHITE = (250, 250, 250)
-BORDER = (190, 194, 199)
+EXPRESSION_COLOURS = {
+    "angry": (71, 70, 236),
+    "disgust": (23, 138, 0),
+    "fear": (226, 76, 106),
+    "happy": (0, 166, 242),
+    "neutral": (148, 184, 0),
+    "sad": (224, 125, 37),
+    "surprise": (172, 127, 238),
+}
+BACKGROUND = (34, 28, 24)
+PANEL = (34, 28, 24)
+BUTTON = (50, 50, 50)
+TRACK = (78, 78, 84)
+SURE = (224, 125, 37)
+UNSURE = (166, 160, 154)
+MUTED = (200, 200, 200)
+WHITE = (255, 255, 255)
+BORDER = (78, 78, 84)
 
 
 def _text_width(text, scale, thickness=1):
@@ -61,7 +70,7 @@ def _wrap_text(text, max_width, scale, max_lines=2):
     return lines[:max_lines]
 
 
-def _text(frame, text, x, y, scale=0.5, color=DARK, thickness=1, max_width=None):
+def _text(frame, text, x, y, scale=0.5, color=WHITE, thickness=1, max_width=None):
     """Draw a bounded, single-line label with a safe baseline."""
     height, width = frame.shape[:2]
     if height < 3 or width < 1:
@@ -89,6 +98,45 @@ def _centered_text(frame, text, center_x, y, scale, color, max_width, thickness=
     _text(frame, text, x, y, scale, color, thickness, max_width)
 
 
+def _expression_colour(category):
+    return EXPRESSION_COLOURS.get(str(category).lower(), SURE)
+
+
+def _rounded_rectangle(frame, rect, color, radius=8, thickness=-1, alpha=1.0):
+    if alpha < 1.0:
+        overlay = frame.copy()
+        _rounded_rectangle(overlay, rect, color, radius, thickness)
+        frame[:] = cv2.addWeighted(overlay, alpha, frame, 1.0 - alpha, 0)
+        return
+    height, width = frame.shape[:2]
+    x1, y1, x2, y2 = rect
+    x1, x2 = int(np.clip(x1, 0, width)), int(np.clip(x2, 0, width))
+    y1, y2 = int(np.clip(y1, 0, height)), int(np.clip(y2, 0, height))
+    if x2 <= x1 or y2 <= y1:
+        return
+    radius = min(radius, (x2 - x1 - 1) // 2, (y2 - y1 - 1) // 2)
+    if radius <= 0:
+        cv2.rectangle(frame, (x1, y1), (x2 - 1, y2 - 1), color, thickness, cv2.LINE_AA)
+        return
+    if thickness < 0:
+        cv2.rectangle(frame, (x1 + radius, y1), (x2 - radius - 1, y2 - 1), color, -1)
+        cv2.rectangle(frame, (x1, y1 + radius), (x2 - 1, y2 - radius - 1), color, -1)
+        for cx, cy in ((x1 + radius, y1 + radius), (x2 - radius - 1, y1 + radius),
+                       (x1 + radius, y2 - radius - 1), (x2 - radius - 1, y2 - radius - 1)):
+            cv2.circle(frame, (cx, cy), radius, color, -1, cv2.LINE_AA)
+        return
+    cv2.line(frame, (x1 + radius, y1), (x2 - radius - 1, y1), color, thickness, cv2.LINE_AA)
+    cv2.line(frame, (x1 + radius, y2 - 1), (x2 - radius - 1, y2 - 1), color, thickness, cv2.LINE_AA)
+    cv2.line(frame, (x1, y1 + radius), (x1, y2 - radius - 1), color, thickness, cv2.LINE_AA)
+    cv2.line(frame, (x2 - 1, y1 + radius), (x2 - 1, y2 - radius - 1), color, thickness, cv2.LINE_AA)
+    for center, start, end in (((x1 + radius, y1 + radius), 180, 270),
+                               ((x2 - radius - 1, y1 + radius), 270, 360),
+                               ((x2 - radius - 1, y2 - radius - 1), 0, 90),
+                               ((x1 + radius, y2 - radius - 1), 90, 180)):
+        cv2.ellipse(frame, center, (radius, radius), 0, start, end,
+                    color, thickness, cv2.LINE_AA)
+
+
 def panel_width_for(frame_width):
     """Return a sidebar width near 24% of the feed, bounded for narrow frames."""
     return min(frame_width, max(120, min(300, int(round(frame_width * 0.24)))))
@@ -101,9 +149,9 @@ def _button(frame, label, rect, selected=False):
     y1, y2 = int(np.clip(y1, 0, height)), int(np.clip(y2, 0, height))
     if x2 <= x1 or y2 <= y1:
         return
-    fill = (216, 219, 222) if selected else BUTTON
-    cv2.rectangle(frame, (x1, y1), (x2 - 1, y2 - 1), fill, -1)
-    cv2.rectangle(frame, (x1, y1), (x2 - 1, y2 - 1), BORDER, 1)
+    fill = SURE if selected else BUTTON
+    _rounded_rectangle(frame, (x1, y1, x2, y2), fill, radius=6)
+    _rounded_rectangle(frame, (x1, y1, x2, y2), BORDER, radius=6, thickness=1)
     max_width = max(0, x2 - x1 - 8)
     label = _fit_text(label, max_width, 0.36)
     if label:
@@ -111,7 +159,7 @@ def _button(frame, label, rect, selected=False):
         scale = min(0.36, max_width / max(text_width, 1) * 0.36)
         text_width, text_height = cv2.getTextSize(label, FONT, scale, 1)[0]
         _text(frame, label, x1 + max(3, (x2 - x1 - text_width) // 2),
-              y1 + (y2 - y1 + text_height) // 2, scale, DARK, max_width=max_width)
+              y1 + (y2 - y1 + text_height) // 2, scale, WHITE, max_width=max_width)
 
 
 def draw_title_bar(frame, paused=False, panel_visible=True, started=True):
@@ -163,8 +211,8 @@ def draw_start_screen(frame, classes):
     card_height = min(max(1, height - 24), 390)
     left, top = max(0, (width - card_width) // 2), max(0, (height - card_height) // 2)
     right, bottom = min(width, left + card_width), min(height, top + card_height)
-    cv2.rectangle(frame, (left, top), (right - 1, bottom - 1), PANEL, -1)
-    cv2.rectangle(frame, (left, top), (right - 1, bottom - 1), BORDER, 1)
+    _rounded_rectangle(frame, (left, top, right, bottom), PANEL, radius=12)
+    _rounded_rectangle(frame, (left, top, right, bottom), BORDER, radius=12, thickness=1)
 
     inset = min(30, max(12, card_width // 14))
     content_width = max(0, card_width - 2 * inset)
@@ -172,7 +220,7 @@ def draw_start_screen(frame, classes):
     title_scale, body_scale = 0.72 * scale, 0.45 * scale
     cursor = top + int(57 * scale)
     _centered_text(frame, "Facial Expression Recognition", (left + right) // 2,
-                   cursor, title_scale, DARK, content_width, 2)
+                   cursor, title_scale, WHITE, content_width, 2)
     cursor += int(36 * scale)
     _centered_text(frame, "Live predictions using the FER2013 dataset",
                    (left + right) // 2, cursor, body_scale, MUTED, content_width)
@@ -184,7 +232,7 @@ def draw_start_screen(frame, classes):
     line_height = max(14, int(22 * scale))
     for line in lines:
         _centered_text(frame, line, (left + right) // 2, cursor,
-                       body_scale, DARK, content_width)
+                       body_scale, WHITE, content_width)
         cursor += line_height
     cursor += int(8 * scale)
     for line in _wrap_text(caveat, content_width, body_scale, max_lines=2):
@@ -212,7 +260,7 @@ def draw_expression_panel(frame, probabilities, classes, threshold):
     cv2.line(frame, (left, top), (left, height - 1), BORDER, 1)
     text_width = max(0, panel_width - 20)
     _text(frame, "EXPRESSION SCORES", left + 10, min(height - 1, top + 20),
-          0.35, DARK, max_width=text_width)
+          0.35, WHITE, max_width=text_width)
 
     probs = None if probabilities is None else np.asarray(probabilities, dtype=float).reshape(-1)
     valid = probs is not None and len(probs) == len(classes) and len(classes) > 0
@@ -224,7 +272,7 @@ def draw_expression_panel(frame, probabilities, classes, threshold):
         status = f"TOP: {classes[best]} {confidence * 100:.0f}%" if sure else \
             f"unsure {confidence * 100:.0f}%"
         _text(frame, status, left + 10, min(height - 1, top + 43),
-              0.39, DARK if sure else MUTED, max_width=text_width)
+              0.39, WHITE if sure else MUTED, max_width=text_width)
     else:
         best, confidence, sure = -1, 0.0, False
         _text(frame, "Move into the light", left + 10, min(height - 1, top + 43),
@@ -243,20 +291,20 @@ def draw_expression_panel(frame, probabilities, classes, threshold):
         if index == best and valid:
             cv2.rectangle(frame, (min(width - 1, left + 4), y),
                           (max(min(width - 1, left + 4), width - 2), row_bottom),
-                          (226, 228, 231), -1)
+                          BUTTON, -1)
         value = float(probs[index]) if valid else 0.0
         label = f"{str(category).capitalize()}  {value * 100:.0f}%" if valid else \
             f"{str(category).capitalize()}  --"
         _text(frame, label, left + 10, min(height - 1, y + min(15, row_height - 2)),
-              0.39, DARK, max_width=text_width)
+              0.39, WHITE, max_width=text_width)
         bar_top = y + max(1, row_height - 10)
         bar_bottom = min(height - 1, y + row_height - 4)
         if bar_bottom >= bar_top and bar_right > bar_left:
             cv2.rectangle(frame, (bar_left, bar_top), (bar_right, bar_bottom), TRACK, -1)
             fill_right = min(bar_right, bar_left + int((bar_right - bar_left) * value))
             if fill_right > bar_left:
-                cv2.rectangle(frame, (bar_left, bar_top), (fill_right, bar_bottom),
-                              (103, 108, 114) if index == best else BAR, -1)
+                colour = _expression_colour(category) if sure else UNSURE
+                cv2.rectangle(frame, (bar_left, bar_top), (fill_right, bar_bottom), colour, -1)
     return (classes[best] if valid else None), confidence, sure
 
 
@@ -280,9 +328,8 @@ def draw_no_face(frame, panel_visible=True):
     x2, y2 = min(video_width, x + pill_width), min(height, y + pill_height)
     if x2 <= x or y2 <= y:
         return
-    roi = frame[y:y2, x:x2]
-    shade = np.full_like(roi, BACKGROUND)
-    cv2.addWeighted(shade, 0.78, roi, 0.22, 0, roi)
+    _rounded_rectangle(frame, (x, y, x2, y2), BACKGROUND,
+                       radius=pill_height // 2, alpha=200 / 255)
     for index, line in enumerate(lines):
         baseline = y + 6 + (index + 1) * line_height - 4
         _centered_text(frame, line, (x + x2) // 2, baseline, 0.58,
@@ -302,10 +349,8 @@ def draw_help(frame):
         return
     left, top = max(0, (width - box_width) // 2), max(0, (height - box_height) // 2)
     right, bottom = min(width, left + box_width), min(height, top + box_height)
-    roi = frame[top:bottom, left:right]
-    shade = np.full_like(roi, BACKGROUND)
-    cv2.addWeighted(shade, 0.9, roi, 0.1, 0, roi)
-    cv2.rectangle(frame, (left, top), (right - 1, bottom - 1), BORDER, 1)
+    _rounded_rectangle(frame, (left, top, right, bottom), PANEL, radius=12, alpha=200 / 255)
+    _rounded_rectangle(frame, (left, top, right, bottom), BORDER, radius=12, thickness=1)
     for index, line in enumerate(lines):
         _text(frame, line, left + 14, top + 28 + index * line_height,
               0.43, WHITE, max_width=box_width - 28)
